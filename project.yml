@@ -1,0 +1,32 @@
+name: QwenWork
+options:
+  bundleIdPrefix: cn.qwenwork
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15"
+settingGroups:
+  common:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+targets:
+  QwenWork:
+    type: application
+    platform: iOS
+    sources:
+      - path: QwenWork
+    settings:
+      groups: [common]
+      PRODUCT_BUNDLE_IDENTIFIER: cn.qwenwork.ios.client
+      DISPLAY_NAME: 千问办公
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_CFBundleDisplayName: 千问办公
+      INFOPLIST_KEY_NSHumanReadableCopyright: ""
+      INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+      INFOPLIST_KEY_NSAppTransportSecurity:
+        NSAllowsArbitraryLoads: true
+      CODE_SIGN_STYLE: Manual
+      CODE_SIGN_IDENTITY: "iPhone Developer"
+      SWIFT_EMIT_LOC_STRINGS: YES
