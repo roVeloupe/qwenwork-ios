@@ -1,19 +1,17 @@
 import Foundation
 
-/// 逆向出的鉴权/追踪请求头（so: connection/implementation.rs）
 enum APIError: Error, LocalizedError {
     case badStatus(Int, String)
     case noToken
     var errorDescription: String? {
         switch self {
-        case .badStatus(let c, let m): return "HTTP \(c): \(m)"
+        case .badStatus(let c, let m): return "HTTP \(c)：\(m)"
         case .noToken: return "尚未登录，缺少 Bearer token"
         }
     }
 }
 
-/// 轻量 BFF 客户端。baseURL 由 discovery 结果中的 BFF 地址决定，
-/// 默认落到生产域名；token 登录后注入。
+/// 轻量 BFF 客户端（真实端点 qwenwork.cn）
 final class APIClient {
     static let shared = APIClient()
 
@@ -48,7 +46,9 @@ final class APIClient {
         body: [String: Any]? = nil,
         auth: Bool = true
     ) async throws -> Data {
-        guard let u = URL(string: baseURL + path) else { throw APIError.noToken }
+        guard let u = URL(string: baseURL + path) else {
+            throw APIError.badStatus(0, "非法 URL")
+        }
         var req = URLRequest(url: u)
         req.httpMethod = method
         for (k, v) in headers(auth: auth) { req.setValue(v, forHTTPHeaderField: k) }
@@ -57,7 +57,7 @@ final class APIClient {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         guard (200..<300).contains(code) else {
-            throw APIError.badStatus(code, String(data: data, encoding: .utf8) ?? "")
+            throw APIError.badStatus(code, Self.errorMessage(from: data))
         }
         return data
     }
@@ -65,5 +65,17 @@ final class APIClient {
     func json(_ path: String, method: String = "GET", body: [String: Any]? = nil, auth: Bool = true) async throws -> [String: Any] {
         let d = try await request(path, method: method, body: body, auth: auth)
         return (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
+    }
+
+    /// 服务端错误体：{"code":"bad-request","msg":"...","data":null,"trace_id":"..."}
+    /// 优先取 msg，其次 code，避免把整坨 JSON 甩给用户。
+    static func errorMessage(from data: Data) -> String {
+        if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            if let msg = obj["msg"] as? String, !msg.isEmpty { return msg }
+            if let code = obj["code"] as? String, code != "ok" { return code }
+            if let err = obj["error"] as? String, !err.isEmpty { return err }
+        }
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        return raw.isEmpty ? "请求失败" : String(raw.prefix(200))
     }
 }

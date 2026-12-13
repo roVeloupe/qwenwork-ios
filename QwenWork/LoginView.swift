@@ -2,18 +2,21 @@ import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject var session: AppSession
+    @State private var countryCode = "+86"
     @State private var phone = ""
     @State private var code = ""
     @State private var stage: Stage = .phone
     @State private var message = ""
+    @State private var isError = false
     @State private var busy = false
+    @State private var countdown = 0
 
     enum Stage { case phone, code }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 26) {
-                Spacer(minLength: 50)
+                Spacer(minLength: 44)
 
                 VStack(spacing: 14) {
                     Image(systemName: "sparkles.rectangle.stack.fill")
@@ -26,21 +29,42 @@ struct LoginView: View {
                         .foregroundStyle(.white.opacity(0.65))
                 }
 
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     if stage == .phone {
-                        field(icon: "phone.fill", placeholder: "手机号", text: $phone, keyboard: .phonePad)
+                        // 国家码 + 手机号
+                        HStack(spacing: 8) {
+                            Image(systemName: "phone.fill")
+                                .foregroundStyle(.white.opacity(0.65))
+                                .frame(width: 20)
+                            TextField("", text: $countryCode,
+                                      prompt: Text("+86").foregroundStyle(.white.opacity(0.4)))
+                                .keyboardType(.phonePad)
+                                .frame(width: 62)
+                                .foregroundStyle(.white)
+                            Divider().frame(height: 20).overlay(.white.opacity(0.2))
+                            TextField("", text: $phone,
+                                      prompt: Text("手机号").foregroundStyle(.white.opacity(0.4)))
+                                .keyboardType(.phonePad)
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 13)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+
                         Button {
                             Task { await sendCode() }
                         } label: {
                             HStack(spacing: 8) {
                                 if busy { ProgressView().tint(.white) }
-                                Text(busy ? "发送中…" : "获取验证码")
+                                Text(buttonTitle(busyText: "发送中…",
+                                                 normal: countdown > 0 ? "\(countdown)s 后重发" : "获取验证码"))
                             }
                         }
                         .buttonStyle(GlassPrimaryStyle())
-                        .disabled(busy || phone.isEmpty)
+                        .disabled(busy || phone.isEmpty || countdown > 0)
                     } else {
-                        field(icon: "lock.fill", placeholder: "验证码", text: $code, keyboard: .numberPad)
+                        field(icon: "lock.fill", placeholder: "6 位验证码", text: $code, keyboard: .numberPad)
+
                         Button {
                             Task { await verify() }
                         } label: {
@@ -52,15 +76,25 @@ struct LoginView: View {
                         .buttonStyle(GlassPrimaryStyle())
                         .disabled(busy || code.isEmpty)
 
-                        Button("修改手机号") { stage = .phone; code = "" }
-                            .buttonStyle(GlassSecondaryStyle())
+                        HStack(spacing: 16) {
+                            Button("修改手机号") {
+                                withAnimation(.snappy) { stage = .phone; code = ""; message = "" }
+                            }
+                            Button(countdown > 0 ? "\(countdown)s" : "重新发送") {
+                                Task { await sendCode() }
+                            }
+                            .disabled(countdown > 0 || busy)
+                        }
+                        .buttonStyle(GlassSecondaryStyle())
                     }
 
                     if !message.isEmpty {
                         Text(message)
                             .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(isError ? Color(red: 1, green: 0.55, blue: 0.55)
+                                                     : .white.opacity(0.72))
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .glassCard(cornerRadius: 30)
@@ -71,12 +105,14 @@ struct LoginView: View {
                     .foregroundStyle(.white.opacity(0.45))
                     .multilineTextAlignment(.center)
 
-                Spacer(minLength: 30)
+                Spacer(minLength: 24)
             }
             .padding(.horizontal, 22)
         }
         .scrollIndicators(.hidden)
     }
+
+    private func buttonTitle(busyText: String, normal: String) -> String { busy ? busyText : normal }
 
     private func field(icon: String, placeholder: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
         HStack(spacing: 10) {
@@ -91,28 +127,43 @@ struct LoginView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
     }
 
+    private func startCountdown(_ seconds: Int) {
+        countdown = seconds
+        Task { @MainActor in
+            while countdown > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                countdown -= 1
+            }
+        }
+    }
+
     func sendCode() async {
         busy = true; defer { busy = false }
         do {
-            let msg = try await AuthService.shared.sendPhoneCode(phone)
-            message = msg ?? "验证码已发送（若号码已注册）"
+            let exp = try await AuthService.shared.sendPhoneCode(phone: phone, countryCode: countryCode)
+            isError = false
+            message = "验证码已发送，请查看手机短信"
             withAnimation(.snappy) { stage = .code }
+            startCountdown(min(60, exp))
         } catch {
-            message = "发码失败：\(error.localizedDescription)"
+            isError = true
+            message = error.localizedDescription
         }
     }
 
     func verify() async {
         busy = true; defer { busy = false }
         do {
-            let ok = try await AuthService.shared.verifyPhoneCode(phone, code: code)
+            let ok = try await AuthService.shared.verifyPhoneCode(phone: phone, countryCode: countryCode, code: code)
             if ok {
                 withAnimation(.smooth) { session.loggedIn = true }
             } else {
-                message = "未返回 token，请检查端点/schema"
+                isError = true
+                message = "登录成功但未解析到 token，请把服务端返回贴给我校准字段"
             }
         } catch {
-            message = "登录失败：\(error.localizedDescription)"
+            isError = true
+            message = error.localizedDescription
         }
     }
 }
