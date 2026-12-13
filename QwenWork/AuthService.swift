@@ -1,18 +1,37 @@
 import Foundation
 
 struct LoginResult {
-    var token: String
+    var token: String              // 用于 Authorization: Bearer
+    var loginToken: String?
+    var qwenNoteToken: String?
     var deviceId: String?
     var appKey: String?
     var status: String?
-    var expireAt: Int64?
-    var metaLinkEndpoint: String?
+    var requiresPhoneBinding: Bool?
+    var userId: String?
+    var maskedPhone: String?
 }
 
-/// 登录链路（字段已对线上 API 实测 + so 结构确认）
-///  send-code: {"phone_number","country_code"} -> {"code":"ok","data":{"expires_in":300}}
-///  verify   : {"phone_number","country_code","code"} ->
-///             data: { access_token, app_key, device_id, expire_at, meta_link_endpoint, status }
+/// 登录链路（字段对线上 API 实测 + so 结构确认）
+///
+/// send-code: {"phone_number","country_code"} -> {"code":"ok","data":{"expires_in":300}}
+///
+/// verify 响应（so: Envelope<VerifyPhoneCodeResponseWithQwenNoteToken>）：
+/// {
+///   "code":"ok",
+///   "data":{
+///     "login_token":"...",
+///     "user_id":"...",
+///     "masked_phone":"152****9570",
+///     "requires_phone_binding":false,
+///     "status":"...",
+///     "qwen_note_token":{
+///        "access_token":"...","app_key":"...","device_id":"...",
+///        "expire_at":..., "meta_link_endpoint":"...","status":"..."
+///     }
+///   },
+///   "trace_id":"..."
+/// }
 final class AuthService {
     static let shared = AuthService()
     private let api = APIClient.shared
@@ -41,45 +60,68 @@ final class AuthService {
             auth: false
         )
         guard let result = Self.parseLogin(obj) else {
-            throw NSError(domain: "auth", code: 3,
-                          userInfo: [NSLocalizedDescriptionKey: "登录响应里没有 access_token，请把返回内容贴给我"])
+            // 把原始响应带出来，便于下一次直接定位（截断 600 字）
+            let raw = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "\(obj)"
+            throw NSError(domain: "auth", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "登录成功但未解析到 token。原始响应：" + String(raw.prefix(600))
+            ])
         }
+
         api.token = result.token
         UserDefaults.standard.set(result.token, forKey: "qw.token")
 
-        // 服务端下发 device_id 是后续请求的身份标识，必须覆盖本地随机值
+        // 服务端下发 device_id 是后续请求身份，必须覆盖本地随机值
         if let did = result.deviceId, !did.isEmpty {
             api.deviceId = did
             UserDefaults.standard.set(did, forKey: "qw.device.id")
         }
         if let ak = result.appKey { UserDefaults.standard.set(ak, forKey: "qw.appkey") }
+        if let lt = result.loginToken { UserDefaults.standard.set(lt, forKey: "qw.login_token") }
+        if let nt = result.qwenNoteToken { UserDefaults.standard.set(nt, forKey: "qw.note_token") }
         return result
     }
 
-    /// 解析 { code, data: { access_token, app_key, device_id, expire_at, meta_link_endpoint, status } }
+    /// 递归拍平所有层级（data 可能是对象/字符串/数组），再按键取值
     private static func parseLogin(_ obj: [String: Any]) -> LoginResult? {
-        // data 可能是对象，也可能直接摊平在顶层
-        let data = (obj["data"] as? [String: Any]) ?? obj
+        var flat: [String: Any] = [:]
+        func walk(_ any: Any, depth: Int) {
+            guard depth < 6 else { return }
+            if let d = any as? [String: Any] {
+                for (k, v) in d {
+                    if flat[k] == nil { flat[k] = v }
+                    walk(v, depth: depth + 1)
+                }
+            } else if let a = any as? [Any] {
+                for v in a { walk(v, depth: depth + 1) }
+            } else if let s = any as? String, s.hasPrefix("{"), s.hasSuffix("}"),
+                      let d = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] {
+                walk(d, depth: depth + 1)
+            }
+        }
+        walk(obj, depth: 0)
 
         func str(_ keys: [String]) -> String? {
             for k in keys {
-                if let v = data[k] as? String, !v.isEmpty { return v }
-                if let v = obj[k] as? String, !v.isEmpty { return v }
+                if let v = flat[k] as? String, !v.isEmpty { return v }
             }
             return nil
         }
 
-        guard let token = str(["access_token", "accessToken", "token", "session_token"]) else {
-            return nil
-        }
-        var r = LoginResult(token: token)
+        let loginToken = str(["login_token", "loginToken"])
+        let noteToken = str(["access_token", "accessToken"])
+        // 优先 login_token 作为 BFF Bearer；没有再退回 access_token
+        guard let primary = loginToken ?? noteToken else { return nil }
+
+        var r = LoginResult(token: primary)
+        r.loginToken = loginToken
+        r.qwenNoteToken = noteToken
         r.deviceId = str(["device_id", "deviceId"])
         r.appKey = str(["app_key", "appKey"])
         r.status = str(["status", "state"])
-        r.metaLinkEndpoint = str(["meta_link_endpoint"])
-        if let e = data["expire_at"] as? Int64 { r.expireAt = e }
-        else if let e = data["expire_at"] as? Int { r.expireAt = Int64(e) }
-        else if let e = data["expire_at"] as? Double { r.expireAt = Int64(e) }
+        r.userId = str(["user_id", "userId"])
+        r.maskedPhone = str(["masked_phone"])
+        if let b = flat["requires_phone_binding"] as? Bool { r.requiresPhoneBinding = b }
         return r
     }
 
