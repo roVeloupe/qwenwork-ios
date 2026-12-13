@@ -1,6 +1,6 @@
 # QwenWork iOS 客户端（协议级还原）
 
-基于对 `QwenWork-latest.apk` 的完整逆向，用 SwiftUI 重写的 iOS 客户端。由 GitHub Actions 的 macOS runner 编译打包成 IPA。
+基于对 `QwenWork-latest.apk` 的完整逆向，用 SwiftUI 重写、面向 **iOS 26 / Liquid Glass** 的 iOS 客户端。由 GitHub Actions 的 macOS runner 编译打包成 IPA。
 
 ## 真实还原的部分（非模拟）
 
@@ -8,6 +8,7 @@
 - **登录**：手机号发码 / 验证码校验，走真实 BFF 端点 `/api/m/v1/qw/auth/phone/{send-code,verify}`。
 - **发消息**：WebSocket `/api/chat-ws` + ACP JSON-RPC 2.0（`initialize`/`session/new`/`session/prompt`/`session/update`），流式解析 assistant/thought/tool 事件。
 - **文件**：上传 `/api/m/v1/qw/files/upload/{session_id}`、下载 `/api/m/v1/qw/files/files/{path}`、产物列表。
+- **UI**：iOS 26 原生 Liquid Glass（`glassEffect` / 玻璃卡片 / 浮动玻璃 Tab/导航栏）。
 - **请求头**：按 so 逆向的 `X-Client-Source/X-Client-Platform/x-qwenwork-device-id/x-trace-id/Authorization` 等。
 
 ## 边界

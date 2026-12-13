@@ -106,9 +106,8 @@ final class DiscoveryClient {
     func verify(payload: Data, signature: Data) -> Bool {
         guard let keyData = Data(base64Encoded: publicKeyB64) else { return false }
         do {
-            let key = try Ed25519.PublicKey(rawRepresentation: keyData)
-            let sig = try Ed25519.Signature(rawRepresentation: signature)
-            return key.isValidSignature(sig, for: payload)
+            let key = try Curve25519.Signing.PublicKey(rawRepresentation: keyData)
+            return key.isValidSignature(signature, for: payload)
         } catch {
             return false
         }

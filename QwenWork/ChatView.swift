@@ -8,62 +8,92 @@ struct ChatView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // 事件流
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(chat.events.indices, id: \.self) { i in
-                            Text(chat.events[i])
-                                .font(.system(.body, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(8).background(Color(.secondarySystemBackground)).cornerRadius(8)
-                        }
-                        if chat.streaming {
-                            HStack { ProgressView(); Text("生成中…").font(.caption).foregroundColor(.secondary) }
-                        }
-                    }.padding()
-                }
-                Divider()
-                // 输入区
-                HStack {
-                    TextField("给云端发消息…", text: $input)
-                        .textFieldStyle(.roundedBorder)
-                    Button {
-                        let text = input; input = ""
-                        Task { await chat.sendPrompt(text, sessionId: sessionId.isEmpty ? nil : sessionId) }
-                    } label: {
-                        Image(systemName: "paperplane.fill")
-                    }
-                    .buttonStyle(.borderedProminent).disabled(input.isEmpty || !chat.connected)
-                }
-                .padding()
-                HStack {
-                    Text(chat.connected ? "已连接" : "未连接").font(.caption2)
-                        .foregroundColor(chat.connected ? .green : .orange)
-                    Spacer()
-                    TextField("会话ID(可选)", text: $sessionId).font(.caption)
-                        .textFieldStyle(.roundedBorder).frame(maxWidth: 160)
-                }.padding(.horizontal)
-            }
-            .navigationTitle("对话")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(chat.connected ? "断开" : "连接") {
-                        Task {
-                            if chat.connected { chat.disconnect() }
-                            else if let ap = session.discovery?.accessPoints.first {
-                                do { try await chat.connect(accessPoint: ap) }
-                                catch { chat.events.append("连接失败: \(error.localizedDescription)") }
-                            } else {
-                                await session.refreshDiscovery()
-                                if let ap = session.discovery?.accessPoints.first {
-                                    try? await chat.connect(accessPoint: ap)
+            ZStack {
+                GlassBackground()
+
+                VStack(spacing: 12) {
+                    // 事件流
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(chat.events.indices, id: \.self) { i in
+                                Text(chat.events[i])
+                                    .font(.system(.subheadline, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                            }
+                            if chat.streaming {
+                                HStack(spacing: 8) {
+                                    ProgressView().tint(.cyan)
+                                    Text("生成中…").font(.caption).foregroundStyle(.white.opacity(0.7))
                                 }
+                                .padding(12)
+                                .glassEffect(.regular, in: .capsule)
                             }
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
                     }
+                    .scrollIndicators(.hidden)
+
+                    // 输入区
+                    HStack(spacing: 10) {
+                        TextField("", text: $input, prompt: Text("给云端发消息…").foregroundStyle(.white.opacity(0.4)))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .glassEffect(.regular, in: .capsule)
+
+                        Button {
+                            let t = input; input = ""
+                            Task { await chat.sendPrompt(t, sessionId: sessionId.isEmpty ? nil : sessionId) }
+                        } label: {
+                            Image(systemName: "arrow.up")
+                        }
+                        .buttonStyle(GlassCircleStyle())
+                        .disabled(input.isEmpty || !chat.connected)
+                    }
+                    .padding(.horizontal, 14)
+
+                    HStack(spacing: 10) {
+                        Text(chat.connected ? "已连接" : "未连接")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(chat.connected ? .green : .orange)
+                            .glassChip()
+                        TextField("", text: $sessionId, prompt: Text("会话ID(可选)").foregroundStyle(.white.opacity(0.4)))
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .glassEffect(.regular, in: .capsule)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 6)
+                }
+            }
+            .navigationTitle("对话")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await toggleConnection() }
+                    } label: {
+                        Label(chat.connected ? "断开" : "连接",
+                              systemImage: chat.connected ? "bolt.slash.fill" : "bolt.fill")
+                    }
+                    .buttonStyle(GlassSecondaryStyle())
                 }
             }
         }
+    }
+
+    private func toggleConnection() async {
+        if chat.connected { chat.disconnect(); return }
+        if session.discovery == nil { await session.refreshDiscovery() }
+        guard let ap = session.discovery?.accessPoints.first else {
+            chat.events.append("没有可用网关，请到「网关」页刷新")
+            return
+        }
+        do { try await chat.connect(accessPoint: ap) }
+        catch { chat.events.append("连接失败: \(error.localizedDescription)") }
     }
 }

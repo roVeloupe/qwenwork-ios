@@ -10,33 +10,69 @@ struct FileView: View {
 
     var body: some View {
         NavigationStack {
-            VStack {
-                List {
-                    ForEach(files) { f in
-                        HStack {
-                            Image(systemName: "doc.fill").foregroundColor(.blue)
-                            VStack(alignment: .leading) {
-                                Text(f.name)
-                                Text("\(f.size) 字节").font(.caption).foregroundColor(.secondary)
+            ZStack {
+                GlassBackground()
+                ScrollView {
+                    VStack(spacing: 14) {
+                        if files.isEmpty {
+                            VStack(spacing: 12) {
+                                Image(systemName: "folder.badge.plus")
+                                    .font(.system(size: 44)).foregroundStyle(.white.opacity(0.7))
+                                Text("暂无上传记录").foregroundStyle(.white.opacity(0.6))
                             }
-                            Spacer()
-                            Button("下载") {
-                                Task { await download(f) }
-                            }.buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                            .glassCard()
+                        } else {
+                            ForEach(files) { f in
+                                HStack(spacing: 12) {
+                                    Image(systemName: "doc.fill")
+                                        .font(.title3).foregroundStyle(.cyan)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(f.name).foregroundStyle(.white).lineLimit(1)
+                                        Text("\(f.size) 字节")
+                                            .font(.caption).foregroundStyle(.white.opacity(0.55))
+                                    }
+                                    Spacer()
+                                    Button("下载") { Task { await download(f) } }
+                                        .buttonStyle(GlassSecondaryStyle())
+                                }
+                                .padding(14)
+                                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                            }
+                        }
+
+                        TextField("", text: $sessionId,
+                                  prompt: Text("目标会话ID").foregroundStyle(.white.opacity(0.4)))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .glassEffect(.regular, in: .capsule)
+
+                        Button {
+                            showPicker = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                if busy { ProgressView().tint(.white) }
+                                Label(busy ? "上传中…" : "上传文件到云端",
+                                      systemImage: "arrow.up.doc.fill")
+                            }
+                            
+                        }
+                        .buttonStyle(GlassPrimaryStyle())
+                        .disabled(busy)
+
+                        if !message.isEmpty {
+                            Text(message).font(.footnote)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .multilineTextAlignment(.center)
                         }
                     }
-                    if files.isEmpty { Text("暂无上传记录").foregroundColor(.secondary) }
+                    .padding(16)
                 }
-                TextField("目标会话ID", text: $sessionId).textFieldStyle(.roundedBorder).padding()
-                Button {
-                    showPicker = true
-                } label: {
-                    HStack { if busy { ProgressView() }; Label("上传文件到云端", systemImage: "arrow.up.doc") }
-                        .frame(maxWidth: .infinity).padding().foregroundColor(.white).background(Color.blue).cornerRadius(12)
-                }.padding().disabled(busy)
-                if !message.isEmpty { Text(message).font(.footnote).foregroundColor(.secondary).padding() }
+                .scrollIndicators(.hidden)
             }
             .navigationTitle("文件")
+            .navigationBarTitleDisplayMode(.inline)
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.data]) { result in
                 if case .success(let url) = result { Task { await upload(url) } }
             }
@@ -45,8 +81,8 @@ struct FileView: View {
 
     func upload(_ url: URL) async {
         busy = true; defer { busy = false }
-        guard url.startAccessingSecurityScopedResource() != false else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
         do {
             let f = try await FileService.shared.upload(fileURL: url, sessionId: sessionId.isEmpty ? "default" : sessionId)
             files.append(f)

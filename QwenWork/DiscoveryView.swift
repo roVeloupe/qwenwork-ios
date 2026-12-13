@@ -1,55 +1,77 @@
 import SwiftUI
 
-/// 展示真实 discovery 结果：验签状态 + 当日网关 + 过期时间。
-/// 这页直接证明客户端连的是阿里官方云端，而非模拟数据。
 struct DiscoveryView: View {
     @EnvironmentObject var session: AppSession
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    if let d = session.discovery {
-                        HStack {
-                            Text("Ed25519 验签")
-                            Spacer()
-                            Label(d.verified ? "通过" : "失败",
-                                  systemImage: d.verified ? "checkmark.seal.fill" : "xmark.seal.fill")
-                                .foregroundColor(d.verified ? .green : .red)
-                        }
-                        HStack {
-                            Text("接入点数量"); Spacer(); Text("\(d.accessPoints.count)").foregroundColor(.secondary)
-                        }
-                    } else if let e = session.discoveryError {
-                        Text("发现失败：\(e)").foregroundColor(.red)
-                    } else {
-                        ProgressView()
-                    }
-                } header: {
-                    Text("云端发现 · qwenwork.cn/discovery/v1/lookup")
-                }
-
-                Section {
-                    if let d = session.discovery {
-                        ForEach(d.accessPoints, id: \.uri) { ap in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(ap.uri).font(.system(.body, design: .monospaced))
-                                HStack {
-                                    Text("SNI \(ap.sni)")
-                                    Text("权重 \(ap.weight)")
-                                }.font(.caption).foregroundColor(.secondary)
-                                Text("过期 \(Date(timeIntervalSince1970: Double(ap.expires)).formatted())")
-                                    .font(.caption2).foregroundColor(.secondary)
+            ZStack {
+                GlassBackground()
+                ScrollView {
+                    VStack(spacing: 14) {
+                        // 验签状态
+                        VStack(spacing: 12) {
+                            HStack {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(session.discovery?.verified == true ? .green : .orange)
+                                Text("Ed25519 验签")
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Text(session.discovery == nil ? "—" : (session.discovery!.verified ? "通过" : "失败"))
+                                    .font(.headline)
+                                    .foregroundStyle(session.discovery?.verified == true ? .green : .red)
                             }
-                            .padding(.vertical, 2)
+                            Divider().overlay(.white.opacity(0.15))
+                            HStack {
+                                Text("接入点").foregroundStyle(.white.opacity(0.7))
+                                Spacer()
+                                Text("\(session.discovery?.accessPoints.count ?? 0)")
+                                    .foregroundStyle(.white)
+                            }
                         }
-                    }
-                } header: { Text("当日真实网关（动态轮换）") }
+                        .glassCard()
 
-                Section {
-                    Button("重新发现") { Task { await session.refreshDiscovery() } }
+                        // 网关列表
+                        if let d = session.discovery {
+                            ForEach(d.accessPoints, id: \.uri) { ap in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(ap.uri)
+                                        .font(.system(.body, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                    HStack(spacing: 10) {
+                                        Text("SNI \(ap.sni)").glassChip()
+                                        Text("权重 \(ap.weight)").glassChip()
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    Text("过期 " + Date(timeIntervalSince1970: Double(ap.expires)).formatted())
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.5))
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .glassCard(cornerRadius: 20)
+                            }
+                        } else if let e = session.discoveryError {
+                            Text("发现失败：\(e)")
+                                .font(.footnote).foregroundStyle(.red)
+                                .glassCard()
+                        } else {
+                            ProgressView().tint(.white).padding()
+                        }
+
+                        Button {
+                            Task { await session.refreshDiscovery() }
+                        } label: {
+                            Label("重新发现", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(GlassPrimaryStyle())
+                    }
+                    .padding(16)
                 }
+                .scrollIndicators(.hidden)
             }
-            .navigationTitle("网关")
+            .navigationTitle("云端网关")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

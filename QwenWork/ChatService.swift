@@ -99,23 +99,24 @@ final class ChatService: ObservableObject {
     /// 接收服务端推送的 session/update 事件流
     private func receiveLoop() {
         guard let ws = ws else { return }
-        ws.receive { [weak self] result in
-            guard let self = self else { return }
-            switch result {
-            case .success(let message):
-                switch message {
-                case .string(let s): self.handleFrame(s)
-                case .data(let d):
-                    if let s = String(data: d, encoding: .utf8) { self.handleFrame(s) }
-                @unknown default: break
-                }
-                Task { @MainActor in self.receiveLoop() }
-            case .failure(let err):
-                Task { @MainActor in
+        Task { @MainActor in
+            while true {
+                do {
+                    let message = try await ws.receive()
+                    switch message {
+                    case .string(let s):
+                        self.handleFrame(s)
+                    case .data(let d):
+                        if let s = String(data: d, encoding: .utf8) { self.handleFrame(s) }
+                    @unknown default:
+                        break
+                    }
+                } catch {
                     self.connected = false
                     self.streaming = false
-                    self.lastError = err.localizedDescription
-                    self.events.append("连接断开: \(err.localizedDescription)")
+                    self.lastError = error.localizedDescription
+                    self.events.append("连接断开: \(error.localizedDescription)")
+                    break
                 }
             }
         }
