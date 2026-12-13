@@ -1,7 +1,16 @@
-name: Runner Probe
+name: Xcode Probe
 on: workflow_dispatch
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     steps:
-      - run: echo "ubuntu runner OK $(uname -a)"
+      - name: List Xcodes
+        run: |
+          echo "=== /Applications ==="
+          ls /Applications | grep -i xcode || true
+          echo "=== xcodebuild -version ==="
+          xcodebuild -version || true
+          echo "=== iOS SDKs ==="
+          xcodebuild -showsdks 2>/dev/null | grep -i ios || true
+          echo "=== xcode-select -p ==="
+          xcode-select -p
