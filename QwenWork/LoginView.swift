@@ -154,13 +154,12 @@ struct LoginView: View {
     func verify() async {
         busy = true; defer { busy = false }
         do {
-            let ok = try await AuthService.shared.verifyPhoneCode(phone: phone, countryCode: countryCode, code: code)
-            if ok {
-                withAnimation(.smooth) { session.loggedIn = true }
-            } else {
-                isError = true
-                message = "登录成功但未解析到 token，请把服务端返回贴给我校准字段"
+            let result = try await AuthService.shared.verifyPhoneCode(phone: phone, countryCode: countryCode, code: code)
+            // 服务端可能返回 pending_identity / workspace 等中间状态，先进主界面显示
+            if let st = result.status, !st.isEmpty, st != "authenticated", st != "ok" {
+                message = "登录成功（状态：\(st)）"
             }
+            withAnimation(.smooth) { session.loggedIn = true }
         } catch {
             isError = true
             message = error.localizedDescription

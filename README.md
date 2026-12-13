@@ -8,6 +8,7 @@
 - **登录**：手机号发码 / 验证码校验，走真实 BFF 端点，字段已实测确认：
   - `POST /api/m/v1/qw/auth/phone/send-code` → `{"phone_number":"...","country_code":"+86"}`，返回 `{"code":"ok","data":{"expires_in":300}}`
   - `POST /api/m/v1/qw/auth/phone/verify` → `{"phone_number":"...","country_code":"+86","code":"123456"}`
+  - 成功响应（so 结构 `VerifyPhoneCodeResponseWithQwenNoteToken` 确认）：`access_token / app_key / device_id / expire_at / meta_link_endpoint / status`；服务端下发的 `device_id` 会覆盖本地随机值用于后续请求头。
 - **发消息**：WebSocket `/api/chat-ws` + ACP JSON-RPC 2.0（`initialize`/`session/new`/`session/prompt`/`session/update`），流式解析 assistant/thought/tool 事件。
 - **文件**：上传 `/api/m/v1/qw/files/upload/{session_id}`、下载 `/api/m/v1/qw/files/files/{path}`、产物列表。
 - **UI**：iOS 26 原生 Liquid Glass（`glassEffect` / 玻璃卡片 / 浮动玻璃 Tab/导航栏）。
