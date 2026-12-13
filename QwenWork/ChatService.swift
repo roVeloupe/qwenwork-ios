@@ -26,11 +26,16 @@ final class ChatService: ObservableObject {
 
     private func allocId() -> Int { let i = nextId; nextId += 1; return i }
 
-    /// 连到 discovery 得到的 wss 网关，路径 /api/chat-ws，带鉴权头。
+    /// 连到 discovery 下发的 wss 网关（形如 wss://8.133.x.x:443/ws），走其原始 /ws 路径。
     func connect(accessPoint: AccessPoint) async throws {
-        // 用 discovery 下发的 sni（qwenwork.cn）作为 TLS 主机名建连，避免用 IP 直连导致证书校验失败
+        // TLS 用 discovery 的 sni（qwenwork.cn）做主机名，避免 IP 直连证书校验失败；
+        // 路径沿用接入点自带的 path（/ws）。
         let host = accessPoint.sni.isEmpty ? "qwenwork.cn" : accessPoint.sni
-        guard let url = URL(string: "wss://\(host)/api/chat-ws") else {
+        var path = "/ws"
+        if let comps = URLComponents(string: accessPoint.uri), !comps.path.isEmpty {
+            path = comps.path
+        }
+        guard let url = URL(string: "wss://\(host)\(path)") else {
             throw NSError(domain: "chat", code: 1, userInfo: [NSLocalizedDescriptionKey: "网关 URL 非法"])
         }
 
